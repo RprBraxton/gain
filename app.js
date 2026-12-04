@@ -40,30 +40,10 @@ const dayLogs=(d=dkey())=>mine("logs").filter(l=>l.date===d);
 function totals(d){return dayLogs(d).reduce((a,l)=>(a.k+=l.k,a.p+=l.p,a),{k:0,p:0})}
 function slotTarget(p,s,d=ui.day||dkey()){const sum=p.slots.reduce((a,x)=>a+(+x.share||0),0)||1;return{k:r5(kcalT(p,d)*s.share/sum),p:r5(p.protein*s.share/sum)}}
 // ---------- weight trend & auto-adjust ----------
-function wSeries(){return mine("weights").sort((a,b)=>a.date<b.date?-1:1)}
-function avg7(ws,d){const v=ws.filter(w=>w.date<=d&&daysBetween(w.date,d)<7).map(w=>w.lb);return v.length?v.reduce((a,b)=>a+b)/v.length:null}
-function trendRate(){const ws=wSeries();if(ws.length<6)return null;const last=ws.at(-1).date,pts=ws.filter(w=>daysBetween(w.date,last)<=21);
- if(pts.length<6||daysBetween(pts[0].date,last)<10)return null;
- const xs=pts.map(w=>daysBetween(pts[0].date,w.date)),ys=pts.map(w=>w.lb),mx=xs.reduce((a,b)=>a+b)/xs.length,my=ys.reduce((a,b)=>a+b)/ys.length;
- let n=0,dd=0;xs.forEach((x,i)=>{n+=(x-mx)*(ys[i]-my);dd+=(x-mx)**2});return dd?n/dd*7:null}
-function adjustSuggestion(p){const r=trendRate();if(r==null)return null;if(p.lastAdj&&daysBetween(p.lastAdj,dkey())<7)return null;
- const t=p.goal==="maintain"?0:(p.goal==="lose"?-p.rate:p.rate);let d=0,why="";
- if(p.goal==="gain"){if(r<t*.5){d=r<0?200:150;why=`gaining ${r.toFixed(2)} lb/wk, target ${t}`}else if(r>t*1.6&&daysBetween(p.startDate,dkey())>28){d=-100;why=`gaining fast (${r.toFixed(2)} lb/wk) — extra may be fat`}}
- else if(p.goal==="lose"){if(r>t*.5){d=-150;why=`losing ${(-r).toFixed(2)} lb/wk, target ${p.rate}`}else if(r<t*1.6){d=100;why=`losing fast (${(-r).toFixed(2)} lb/wk)`}}
- else if(Math.abs(r)>.3){d=r>0?-100:100;why=`drifting ${r.toFixed(2)} lb/wk`}
- return d?{d,why,r}:null}
-function applyAdjust(p,s){p.kcalAdj=(p.kcalAdj||0)+s.d;p.lastAdj=dkey();(p.adjLog=p.adjLog||[]).push({date:dkey(),d:s.d,why:s.why});put("profiles",p)}
-function autoAdjust(){const p=P();if(!p||!p.autoAdjust)return;const s=adjustSuggestion(p);if(s){applyAdjust(p,s);toast(`Auto-adjusted calories ${s.d>0?"+":""}${s.d} (${s.why})`)}}
 // ---------- workouts ----------
-const exFor=(p,id,home)=>{const e=EX[id];if((home||p.equipment==="home")&&!e.home&&e.alt?.db)return e.alt.db;return id};
 function plan(p){return PLANS[p.days]||PLANS[4]}
 function nextDay(p){const ws=mine("workouts").filter(w=>w.done).sort((a,b)=>a.date<b.date?-1:1),pl=plan(p);if(!ws.length)return pl[0];const i=pl.indexOf(ws.at(-1).day);return pl[(i+1)%pl.length]}
-function lastSets(ex){const ws=mine("workouts").filter(w=>w.done).sort((a,b)=>a.date<b.date?1:-1);for(const w of ws){const s=w.sets.filter(x=>x.ex===ex&&x.done);if(s.length)return{date:w.date,sets:s}}return null}
 const e1rm=(w,r)=>w*(1+r/30);
-function suggest(p,ex,lo,hi){const l=lastSets(ex),e=EX[ex];if(!l)return{w:"",r:lo,msg:"First time: pick a weight you could do ~3 more reps with"};
- const top=Math.max(...l.sets.map(s=>s.w||0)),allHit=l.sets.every(s=>s.r>=hi);let w=top;
- if(allHit&&e.inc){w=top+e.inc;if(EX[ex].home&&(p.equipment!=="gym")&&w>(p.dbMax||25)){w=top;return{w,r:hi,msg:`At max DB (${p.dbMax} lb): slow the tempo or add a set`}}return{w,r:lo,msg:`Hit ${hi} reps last time → +${e.inc} lb`}}
- return{w,r:Math.min(hi,Math.max(...l.sets.map(s=>s.r))+1),msg:"Same weight, aim for +1 rep"}}
 function deloadDue(p){const ws=mine("workouts").filter(w=>w.done).sort((a,b)=>a.date<b.date?-1:1);if(!ws.length)return null;
  const lastD=[...ws].reverse().find(w=>w.deload),since=lastD?lastD.date:ws[0].date,wk=daysBetween(since,dkey())/7;
  if(wk>=(p.deloadEvery||6))return`${Math.floor(wk)} weeks since ${lastD?"last deload":"you started"}`;
@@ -86,7 +66,7 @@ runAch(a);
 function prCount(){const best={};let n=0;mine("workouts").filter(w=>w.done).sort((a,b)=>a.date<b.date?-1:1).forEach(w=>w.sets.filter(s=>s.done&&s.w).forEach(s=>{const v=e1rm(s.w,s.r);if(best[s.ex]&&v>best[s.ex]+.1)n++;if(!best[s.ex]||v>best[s.ex])best[s.ex]=v}));return n}
 function checkAch(){const p=P();if(!p)return;for(const[id,t,ic]of achievements()){const k=S.active+":"+id;if(!S.col.ach[k]){put("ach",{id:k,pid:S.active,date:dkey(),t,ic});toast(`${ic} Unlocked: ${t}`)}}}
 // ---------- charts ----------
-function lineChart(series,{h=160,goal=null,fmt=v=>v.toFixed(1)}={}){const all=series.flatMap(s=>s.pts.map(p=>p[1]));if(goal!=null&&all.length&&Math.min(...all.map(v=>Math.abs(v-goal)))<=8)all.push(goal);else goal=null;if(!series[0]?.pts.length)return`<p class="mute">No data yet.</p>`;
+function lineChart(series,{h=160,goal=null,goalAlways=0,fmt=v=>v.toFixed(1)}={}){const all=series.flatMap(s=>s.pts.map(p=>p[1]));if(goal!=null&&all.length&&(goalAlways||Math.min(...all.map(v=>Math.abs(v-goal)))<=8))all.push(goal);else goal=null;if(!series[0]?.pts.length)return`<p class="mute">No data yet.</p>`;
  const xs=series.flatMap(s=>s.pts.map(p=>p[0])),x0=Math.min(...xs),x1=Math.max(...xs)||1,lo=Math.min(...all),hi=Math.max(...all),W=340,pd=4,rng=(hi-lo)||1;
  const X=x=>pd+(x-x0)/((x1-x0)||1)*(W-2*pd),Y=v=>h-pd-(v-lo)/rng*(h-2*pd-14);
  let g=`<svg viewBox="0 0 ${W} ${h}" class="chart" role="img">`;if(goal!=null)g+=`<line x1="0" x2="${W}" y1="${Y(goal)}" y2="${Y(goal)}" class="goal"/><text x="${W-4}" y="${Y(goal)-4}" text-anchor="end" class="lbl">goal ${fmt(goal)}</text>`;
@@ -113,6 +93,7 @@ function vToday(){const p=P(),d=ui.day||dkey(),t=totals(d),K=kcalT(p,d),now=new 
  const adj=adjustSuggestion(p),dl=deloadDue(p),wToday=mine("weights").find(w=>w.date===d),sl=S.col.sleep[S.active+":"+d];
  return`<div class="daynav"><button class="pill" data-act="day" data-n="-1">‹</button><b>${isToday?"Today":new Date(d+"T12:00").toLocaleDateString([], {weekday:"short",month:"short",day:"numeric"})}</b><button class="pill" data-act="day" data-n="1" ${isToday?"disabled":""}>›</button></div>
  <section class="card"><div class="tot"><div><b>${t.k}</b> / ${K} kcal${bar(t.k,K)}</div><div><b>${t.p}</b> / ${p.protein} g protein${bar(t.p,p.protein,"pr")}</div></div>
+ ${p.goal==="gain"?`<p class="small mute">🔥 Lean bulk: ~${Math.max(0,kcalT(p,d)-maintKcal(p))} kcal over maintenance (~${maintKcal(p)}).${t.k?` ${t.k>=kcalT(p,d)?"Surplus hit":kcalT(p,d)-t.k+" kcal to go"}.`:""}</p>`:""}
  ${isToday&&behind>=300?`<div class="nudge">⏰ You're <b>${behind} kcal behind</b> for this time of day. Easy catch-up: ${behind>=900?"Chipotle double-chicken bowl (1,040)":behind>=500?"½ shake + Core Power (755)":"Core Power + banana (335)"}.</div>`:""}
  ${!wToday&&isToday?`<div class="row"><input id="wIn" type="number" inputmode="decimal" step="0.1" placeholder="Morning weight (lb)"><button class="btn" data-act="logW">Weigh in</button></div>`:wToday?`<p class="small mute">⚖️ ${wToday.lb} lb logged</p>`:""}
  </section>
@@ -124,18 +105,23 @@ function vToday(){const p=P(),d=ui.day||dkey(),t=totals(d),K=kcalT(p,d),now=new 
   ${ls.map(l=>`<div class="li"><span>${esc(l.n)}</span><span>${l.k} · ${l.p}g <button class="x" data-act="delLog" data-id="${l.id}" aria-label="Remove">✕</button></span></div>`).join("")}${ls.length?`<p class="small mute">${k} kcal · ${pr} g</p>`:""}</section>`}).join("")}
  <section class="card"><div class="row"><button class="btn sec" data-act="logSlot" data-slot="extra">+ Extra food</button><button class="btn sec" data-act="packing">🧊 Pack for the road</button></div>
  <div class="row"><label class="grow">😴 Sleep last night (h)<input id="slIn" type="number" inputmode="decimal" step="0.5" value="${sl?sl.h:""}" placeholder="7.5"></label><button class="btn ghost" data-act="logSleep">Save</button></div></section>`}
-function foodPicker(slotId){const p=P(),s=p.slots.find(x=>x.id===slotId),tag=s?.tag||"",inv=mine("inv").filter(i=>invDaysLeft(i)>=0),favs=mine("foods");
+function foodPicker(slotId){const p=P(),s=p.slots.find(x=>x.id===slotId),tag=s?.tag||"",inv=mine("inv").filter(i=>invDaysLeft(i)>=0),favs=mine("foods"),m=ui.mult||1;
  const recFor=r=>!tag||r.tags.includes(tag)||(tag==="snack");const prepped=inv.filter(i=>recFor(RECIPES.find(r=>r.id===i.rid)||{tags:[]}));
- const item=(f,extra="")=>`<button class="fi" data-act="addFood" data-slot="${slotId}" data-k="${f.k}" data-p="${f.p}" data-n="${esc(f.n)}" ${extra}><span>${esc(f.n)}</span><b>${f.k} · ${f.p}g</b></button>`;
+ const item=(f,extra="")=>`<button class="fi" data-act="addFood" data-slot="${slotId}" data-k="${f.k}" data-p="${f.p}" data-n="${esc(f.n)}" ${extra}><span>${esc(f.n)}${f.note?`<br><small class="mute">${esc(f.note)}</small>`:""}</span><b>${Math.round(f.k*m)} · ${Math.round(f.p*m)}g</b></button>`;
  const grp=(t,arr)=>arr.length?`<h4>${t}</h4>${arr.join("")}`:"";
+ const det=(t,arr,open)=>arr.length?`<details class="fg" ${open?"open":""}><summary>${t} <span class="mute small">(${arr.length})</span></summary>${arr.map(f=>item(f)).join("")}</details>`:"";
+ const road=FOODS.filter(f=>f.t==="road"),chains=[...new Set(road.map(chainOf))],rec=recentFoods(6);
  return`<h2>${esc(s?s.n:"Extra food")}</h2>
+ <input id="fSearch" type="search" placeholder="Search foods (chipotle, panda, jerky…)" autocomplete="off">
+ <div class="seg" aria-label="Portion">${[[.5,"½×"],[1,"1×"],[1.5,"1½×"],[2,"2×"]].map(([v,t])=>`<button data-act="pmult" data-m="${v}" class="${m===v?"on":""}">${t}</button>`).join("")}</div>
  ${grp("🥡 Prepped (from your fridge/freezer)",prepped.map(i=>item({n:i.n+` (${i.left} left)`,k:i.k,p:i.p},`data-inv="${i.id}"`)))}
+ ${grp("🔁 Recent",rec.map(f=>item(f)))}
  ${grp("⭐ Favorites",favs.map(f=>item(f)))}
- ${grp("🚗 Road picks",FOODS.filter(f=>f.t==="road").map(f=>item(f)))}
- ${grp("⛽ Gas station / Costco / home",FOODS.filter(f=>f.t!=="road").map(f=>item(f)))}
- <h4>✏️ Custom</h4><input id="cfN" placeholder="What did you eat?"><div class="row"><input id="cfK" type="number" inputmode="numeric" placeholder="kcal"><input id="cfP" type="number" inputmode="numeric" placeholder="protein g"></div>
+ <h4>🚗 Road picks by chain</h4>${chains.map(c=>det(c,road.filter(f=>chainOf(f)===c),false)).join("")}
+ <h4>⛽ Gas station / Costco / home</h4>${det("Gas station &amp; store snacks",FOODS.filter(f=>f.t==="store"),false)}${det("Home",FOODS.filter(f=>f.t==="home"),false)}
+ <h4>✏️ Custom entry</h4><input id="cfN" placeholder="What did you eat?"><div class="row"><input id="cfK" type="number" inputmode="numeric" placeholder="kcal"><input id="cfP" type="number" inputmode="numeric" placeholder="protein g"></div>
  <label class="chk"><input type="checkbox" id="cfFav"> Save as favorite</label><button class="btn" data-act="addCustom" data-slot="${slotId}">Add</button>
- <p class="small mute">Restaurant numbers come from official nutrition pages (see Me → Sources). Portions vary.</p><button class="btn ghost" data-act="close">Close</button>`}
+ <p class="small mute">Restaurant numbers come from official nutrition pages (see Me → Sources). Portions vary; the portion buttons scale a pick.</p><button class="btn ghost" data-act="close">Close</button>`}
 function packing(){const p=P(),d=dkey(),k=S.active+":"+d,rec=S.col.pack[k]||{id:k,pid:S.active,date:d,done:{}},inv=mine("inv"),lunch=inv.find(i=>RECIPES.find(r=>r.id===i.rid)?.tags.includes("lunch"));
  const items=[...p.pack];if(lunch)items.splice(1,0,`Prepped: ${lunch.n} (${lunch.left} left)`);
  return`<h2>🧊 Take with you</h2><p class="small mute">Check off as you load the cooler bag.</p>${items.map((t,i)=>`<label class="chk big"><input type="checkbox" data-act="packChk" data-i="${esc(t)}" ${rec.done[t]?"checked":""}> ${esc(t)}</label>`).join("")}
@@ -143,20 +129,20 @@ function packing(){const p=P(),d=dkey(),k=S.active+":"+d,rec=S.col.pack[k]||{id:
 // ---------- prep ----------
 function weekStart(d=dkey()){const x=new Date(d+"T12:00");x.setDate(x.getDate()-x.getDay());return dkey(x)}
 function prepRec(){const w=weekStart(),k=S.active+":"+w;return S.col.prep[k]||{id:k,pid:S.active,week:w,items:{bowls:6,burritos:10,oats:5,shake:5},cooked:{}}}
+const DISCRETE=["can","jar","tub","onion","banana","egg","tortilla","bag","bottle","bar","stick","cup","bagel"];
 function grocery(pr){const agg={};for(const[rid,n]of Object.entries(pr.items)){const r=RECIPES.find(x=>x.id===rid);if(!r||!n)continue;const f=n/r.serv;
  for(const[name,q,u,aisle]of r.ing){const key=name+"|"+u;agg[key]=agg[key]||{name,u,aisle,q:0};agg[key].q+=q*f}}
- return Object.values(agg).sort((a,b)=>a.aisle<b.aisle?-1:a.aisle>b.aisle?1:a.name<b.name?-1:1).map(g=>({...g,q:Math.ceil(g.q*4-1e-9)/4}))}
-function vPrep(){const pr=prepRec(),g=grocery(pr),gk=S.active+":"+pr.week,gc=(S.col.grocery[gk]||{chk:{}}).chk,inv=mine("inv").sort((a,b)=>invDaysLeft(a)-invDaysLeft(b));
+ return Object.values(agg).sort((a,b)=>a.aisle<b.aisle?-1:a.aisle>b.aisle?1:a.name<b.name?-1:1).map(g=>({...g,q:DISCRETE.includes(g.u)?Math.ceil(g.q-1e-9):Math.ceil(g.q*4-1e-9)/4}))}
+function vPrep(){const p=P(),pr=prepRec(),inv=mine("inv").sort((a,b)=>invDaysLeft(a)-invDaysLeft(b));
  const totMin=Object.entries(pr.items).reduce((a,[rid,n])=>a+(n?RECIPES.find(r=>r.id===rid).min:0),0);let aisle="";
  const sub=ui.prepTab||"plan";
  return`<div class="seg">${[["plan","Plan"],["list","Grocery"],["inv","Fridge/Freezer"]].map(([k,t])=>`<button data-act="prepTab" data-k="${k}" class="${sub===k?"on":""}">${t}</button>`).join("")}</div>
- ${sub==="plan"?`<section class="card"><h2>Sunday prep · week of ${new Date(pr.week+"T12:00").toLocaleDateString([], {month:"short",day:"numeric"})}</h2><p class="small mute">Pick servings; grocery list scales automatically. Total hands-on ≈ ${totMin} min (overlap ovens/stove to cut it ~40%).</p></section>
+ ${sub==="plan"?`<section class="card"><h2>Sunday prep · week of ${new Date(pr.week+"T12:00").toLocaleDateString([], {month:"short",day:"numeric"})}</h2><p class="small mute">Pick servings; the grocery list scales automatically. Total hands-on ≈ ${totMin} min (overlap ovens/stove to cut it ~40%).</p><button class="btn sec" data-act="autoPlan">✨ Fill my week from my meal schedule</button></section>
  ${RECIPES.map(r=>{const n=pr.items[r.id]||0;return`<section class="card"><div class="sh"><div><h3>${esc(r.n)}</h3><p class="small mute">${r.k} kcal · ${r.p} g protein / serving · ${r.min} min · ${r.store} ${r.days>30?"~3 mo":r.days+" days"}</p></div></div>
  <div class="stepper"><button class="pill" data-act="serv" data-r="${r.id}" data-n="-1">−</button><b>${n}</b> servings<button class="pill" data-act="serv" data-r="${r.id}" data-n="1">+</button>
  ${n?`<button class="btn sm ${pr.cooked[r.id]?"ghost":""}" data-act="cooked" data-r="${r.id}">${pr.cooked[r.id]?"✓ Cooked":"Mark cooked"}</button>`:""}</div>
  <details><summary>Steps & ingredients</summary><ul>${r.ing.map(i=>`<li>${+(i[1]*(n||r.serv)/r.serv).toFixed(2)} ${i[2]} ${esc(i[0])}</li>`).join("")}</ul><ol>${r.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><p class="small mute">Macros are USDA-based estimates.</p></details></section>`}).join("")}`:""}
- ${sub==="list"?`<section class="card"><h2>🛒 Grocery list</h2>${g.length?g.map(x=>{const h=x.aisle!==aisle?`<h4>${aisle=x.aisle}</h4>`:"",k=x.name+"|"+x.u;return h+`<label class="chk big"><input type="checkbox" data-act="gChk" data-k="${esc(k)}" ${gc[k]?"checked":""}> ${+x.q.toFixed(2)} ${esc(x.u)} — ${esc(x.name)}</label>`}).join(""):"<p class='mute'>Add servings in Plan.</p>"}
- <button class="btn ghost" data-act="gClear">Uncheck all</button><button class="btn sec" data-act="gShare">Share / copy list</button></section>`:""}
+ ${sub==="list"?groceryView(pr,p):""}
  ${sub==="inv"?`<section class="card"><h2>🧊 Fridge & freezer</h2>${inv.length?inv.map(i=>{const dl=invDaysLeft(i);return`<div class="li inv ${dl<=1?"bad":""}"><span><b>${esc(i.n)}</b><br><small>${i.store} · ${i.left} left · ${dl<0?"expired":dl+" days left"}</small></span><span class="row"><button class="pill" data-act="invUse" data-id="${i.id}">−1</button><button class="pill" data-act="invFreeze" data-id="${i.id}" title="Move to freezer">❄️</button><button class="x" data-act="invDel" data-id="${i.id}" aria-label="Toss">🗑️</button></span></div>`}).join(""):"<p class='mute'>Mark recipes cooked to fill this.</p>"}
  <h4>Add something</h4><input id="invN" placeholder="e.g. Leftover tri-tip"><div class="row"><input id="invS" type="number" placeholder="servings"><input id="invK" type="number" placeholder="kcal/serv"><input id="invP" type="number" placeholder="g protein"></div><div class="row"><select id="invSt"><option>fridge</option><option>freezer</option></select><button class="btn" data-act="invAdd">Add</button></div></section>`:""}`}
 // ---------- train ----------
@@ -166,8 +152,8 @@ function vTrain(){const p=P(),cur=mine("workouts").find(w=>!w.done),dl=deloadDue
  ws.filter(w=>daysBetween(w.date,dkey())<7).forEach(w=>w.sets.filter(s=>s.done).forEach(s=>{const m=EX[s.ex].m;wk[m]=(wk[m]||0)+1}));
  return`<section class="card"><h2>Next up: ${DAYS[nd].n}</h2><p class="small mute">${p.days}-day plan: ${pl.map(x=>DAYS[x].n).join(" → ")}${p.gymName?" · "+esc(p.gymName):""}</p>
  ${dl?`<div class="nudge">🧘 Deload suggested (${esc(dl)}): same weights, half the sets, for one week.</div>`:""}
- <button class="btn big" data-act="startWo" data-day="${nd}">Start ${DAYS[nd].n}</button>
- ${p.equipment!=="gym"?`<button class="btn sec" data-act="startWo" data-day="HD">Home dumbbell day instead</button>`:""}
+ ${locSeg(p,locOf(p),"locSet")}${planPreview(p,nd,locOf(p),!!dl)}
+ <button class="btn big" data-act="startWo" data-day="${nd}">Start ${DAYS[nd].n}${locOf(p)==="home"?" (home)":""}</button>
  <details><summary>Pick another day</summary>${Object.keys(DAYS).map(k=>`<button class="btn ghost sm" data-act="startWo" data-day="${k}">${DAYS[k].n}</button>`).join("")}</details>
  <label class="chk"><input type="checkbox" id="dlChk" ${dl?"checked":""}> Deload session (half sets)</label></section>
  ${vWeek(p)}
@@ -177,39 +163,20 @@ function vTrain(){const p=P(),cur=mine("workouts").find(w=>!w.done),dl=deloadDue
  <section class="card"><h3>History</h3>${ws.slice(0,12).map(w=>`<div class="li"><span>${w.date} · ${esc(DAYS[w.day]?.n||w.day)}${w.deload?" (deload)":""}</span><span>${w.sets.filter(s=>s.done).length} sets <button class="x" data-act="delWo" data-id="${w.id}" aria-label="Delete">✕</button></span></div>`).join("")||"<p class='mute'>No workouts yet.</p>"}</section>`}
 function liftChart(ex){if(!ex||!EX[ex])return"";const pts=mine("workouts").filter(w=>w.done).sort((a,b)=>a.date<b.date?-1:1).map(w=>{const s=w.sets.filter(x=>x.ex===ex&&x.done&&x.w);return s.length?[new Date(w.date).getTime(),Math.max(...s.map(x=>e1rm(x.w,x.r)))]:null}).filter(Boolean);
  return lineChart([{pts,cls:"ln",dots:1}],{fmt:v=>Math.round(v)+" lb"})}
-function startWorkout(day,deload){const p=P(),home=!!DAYS[day].home||p.equipment==="home",sets=[];
- for(const[e0,n,lo,hi]of DAYS[day].x){const ex=exFor(p,e0,home),sg=suggest(p,ex,lo,hi),cnt=deload?Math.max(1,Math.ceil(n/2)):n;for(let i=0;i<cnt;i++)sets.push({ex,lo,hi,w:sg.w,r:sg.r,done:false})}
- put("workouts",{id:uid(),pid:S.active,date:dkey(),day,deload:!!deload,sets,done:false})}
-function workoutView(p,w){let last="",no=0;
- return`<section class="card"><h2>${esc(DAYS[w.day]?.n||w.day)}${w.deload?" · deload":""}</h2><p class="small mute">Stop 1–3 reps short of failure. Tap ✓ when a set is done; rest timer starts.</p></section>
- ${w.sets.map((s,i)=>{const head=s.ex!==last;last=s.ex;no=head?1:no+1;const sg=head?suggest(p,s.ex,s.lo,s.hi):null,ls=head?lastSets(s.ex):null;
-  return(head?`<h3 class="exh">${esc(EX[s.ex].n)} <small>${s.lo}–${s.hi} reps</small></h3><p class="small mute">${ls?`Last (${ls.date}): ${ls.sets.map(x=>`${x.w||"BW"}×${x.r}`).join(", ")} · `:""}${esc(sg.msg)}</p>`:"")+
-  `<div class="set ${s.done?"done":""}"><span>#${no}</span><input type="number" inputmode="decimal" step="2.5" value="${s.w}" data-act="setW" data-i="${i}" placeholder="lb" aria-label="weight"><span>lb ×</span><input type="number" inputmode="numeric" value="${s.r}" data-act="setR" data-i="${i}" aria-label="reps"><button class="btn check sm" data-act="setDone" data-i="${i}">${s.done?"✓":"○"}</button></div>`}).join("")}
- <section class="card"><div class="row"><button class="btn sec" data-act="addSet">+ Set</button><button class="btn sec" data-act="rest" data-s="90">⏱ 90s</button><button class="btn sec" data-act="rest" data-s="150">⏱ 2:30</button></div>
- <button class="btn big" data-act="finishWo">Finish workout</button><button class="btn ghost" data-act="cancelWo">Discard</button></section>`}
 // ---------- progress ----------
-function vProgress(){const p=P(),ws=wSeries(),r=trendRate(),cur=ws.length?ws.at(-1).lb:p.weight;
- const raw=ws.map(w=>[new Date(w.date).getTime(),w.lb]),av=ws.map(w=>[new Date(w.date).getTime(),avg7(ws,w.date)]);
- const toGo=p.goalWeight?Math.abs(p.goalWeight-cur):0,eta=r&&p.goal!=="maintain"&&Math.sign(r)===Math.sign(p.goalWeight-cur)?Math.ceil(toGo/Math.abs(r)):null;
+function vProgress(){const p=P(),cur=trendInfo().cur??p.weight;
  const ach=achievements(),ck=mine("checkins").sort((a,b)=>a.week<b.week?1:-1),sl=mine("sleep").filter(s=>daysBetween(s.date,dkey())<7),slA=sl.length?(sl.reduce((a,s)=>a+s.h,0)/sl.length).toFixed(1):"—";
- return`<section class="card"><h2>Weight</h2><div class="tot"><div><b>${cur}</b> lb now</div><div><b>${p.goalWeight||"—"}</b> goal</div><div><b>${r==null?"—":(r>0?"+":"")+r.toFixed(2)}</b> lb/wk</div></div>
- ${lineChart([{pts:raw,cls:"raw",dots:1},{pts:av,cls:"ln"}],{goal:p.goalWeight||null})}
- <p class="small mute">Dots = daily weigh-ins, line = 7-day average. ${r==null?"Need ~6 weigh-ins over 10+ days for a trend.":eta?`At this rate: goal in ~${eta} weeks.`:""}</p>
- <div class="row"><input id="wIn2" type="number" inputmode="decimal" step="0.1" placeholder="lb"><input id="wD" type="date" value="${dkey()}"><button class="btn" data-act="logW2">Add</button></div>
- <p class="small">Target now: <b>${kcalT(p)} kcal</b>${p.kcalAdj?` (base ${p.kcal} ${p.kcalAdj>0?"+":""}${p.kcalAdj} auto-adjust)`:""} · ${p.protein} g protein · auto-adjust ${p.autoAdjust?"ON":"off"}</p>
- ${(p.adjLog||[]).slice(-4).reverse().map(a=>`<p class="small mute">${a.date}: ${a.d>0?"+":""}${a.d} kcal — ${esc(a.why)}</p>`).join("")}</section>
- ${vMile(p)}
+ return`${weightCard(p)}
+${fuelCard(p)}
+${vMile(p)}
+${streakCard()}
  <section class="card"><h2>🏆 Milestones</h2><div class="badges">${ach.map(([id,t,ic])=>`<span class="badge">${ic} ${esc(t)}</span>`).join("")||"<span class='mute'>Log meals, weigh-ins and workouts to unlock.</span>"}</div>
  <p class="small mute">Next: ${p.goal==="maintain"?"keep streaks going":(()=>{const st=p.startWeight||p.weight,m=(cur-st)*(p.goal==="lose"?-1:1),n=Math.floor(Math.max(0,m)/2)*2+2;return`${p.goal==="lose"?"−":"+"}${n} lb (${(n-m).toFixed(1)} to go)`})()}</p></section>
- <section class="card"><h2>📸 Progress photos</h2><label class="btn sec filebtn">Add photo<input type="file" accept="image/*" capture="user" id="phIn" hidden></label>
- <div class="photos" id="photos">${mine("photos").sort((a,b)=>a.date<b.date?1:-1).map(x=>`<figure data-act="phSel" data-id="${x.id}" class="${(ui.cmp||[]).includes(x.id)?"sel":""}"><img data-pid="${x.photo}" alt="Progress ${x.date}"><figcaption>${x.date}${x.lb?` · ${x.lb}`:""}</figcaption></figure>`).join("")}</div>
- <p class="small mute">Tap 2 photos to compare side by side. Same spot, same light, every 2–4 weeks.</p><div id="cmp" class="cmp"></div></section>
+ ${photoCard()}
  <section class="card"><h2>📝 Weekly check-in</h2><p class="small mute">Avg sleep (7 days): <b>${slA} h</b> — aim 7–9.</p>
  ${["energy","hunger","soreness","stress"].map(k=>`<label>${k} <span class="mute small">1 low – 5 high</span><div class="seg">${[1,2,3,4,5].map(n=>`<button data-act="ckSet" data-k="${k}" data-n="${n}" class="${(ui.ck||{})[k]===n?"on":""}">${n}</button>`).join("")}</div></label>`).join("")}
  <textarea id="ckNote" placeholder="Notes (appetite, travel, wins)"></textarea><button class="btn" data-act="ckSave">Save check-in</button>
  ${ck.slice(0,4).map(c=>`<p class="small mute">${c.week}: energy ${c.energy||"-"} · hunger ${c.hunger||"-"} · soreness ${c.soreness||"-"} · stress ${c.stress||"-"} ${esc(c.note||"")}</p>`).join("")}</section>`}
-async function loadPhotos(){for(const im of $$("img[data-pid]")){const v=await pGet(im.dataset.pid);if(v)im.src=v}
- const c=ui.cmp||[];if(c.length===2){const a=S.col.photos[c[0]],b=S.col.photos[c[1]];if(a&&b){const[x,y]=a.date<b.date?[a,b]:[b,a];$("#cmp").innerHTML=`<div><img src="${await pGet(x.photo)||""}"><p>${x.date}</p></div><div><img src="${await pGet(y.photo)||""}"><p>${y.date}</p></div>`}}}
 // ---------- me ----------
 function vMe(){const p=P(),ps=Object.values(S.col.profiles);
  return`<section class="card"><h2>${esc(p.name)}</h2><p>${kcalT(p)} kcal · ${p.protein} g protein · ${p.fat} g fat · ${p.carbs} g carbs</p><p class="small mute">Goal: ${p.goal} ${p.goal!=="maintain"?`to ${p.goalWeight} lb at ${p.rate} lb/wk`:""} · ${p.days} training days · ${p.equipment==="both"?"gym + home DBs":p.equipment}</p>
@@ -270,8 +237,8 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-act]
  case"obDelSlot":obRead();ui.ob.slots.splice(+d.i,1);$("#obSlots").innerHTML=slotRows();break;
  case"obRoad":obRead();ui.ob.slots[+d.i].road=ui.ob.slots[+d.i].road?0:1;$("#obSlots").innerHTML=slotRows();break;
  case"day":{const n=addDays(ui.day||dkey(),+d.n);ui.day=n>dkey()?dkey():n;render();break}
- case"logSlot":sheet(foodPicker(d.slot));break;
- case"addFood":logFood(d.slot,d.n,d.k,d.p,d.inv);break;
+ case"logSlot":ui.mult=1;ui.pslot=d.slot;sheet(foodPicker(d.slot));$("#sheetCard").scrollTop=0;break;
+ case"addFood":{const m=ui.mult||1;ui.mult=1;logFood(d.slot,m===1?d.n:d.n+" ×"+m,Math.round(d.k*m),Math.round(d.p*m),d.inv);break}
  case"addCustom":{const n=$("#cfN").value.trim()||"Food",k=+$("#cfK").value||0,pr=+$("#cfP").value||0;if($("#cfFav").checked)put("foods",{id:uid(),pid:S.active,n,k,p:pr});logFood(d.slot,n,k,pr);break}
  case"delLog":del("logs",d.id);render();break;
  case"logW":case"logW2":{const v=+$(a==="logW"?"#wIn":"#wIn2").value,dt=a==="logW2"?$("#wD").value||dkey():dkey();if(!v)return toast("Enter a weight");put("weights",{id:S.active+":"+dt,pid:S.active,date:dt,lb:v});if(dt===dkey()){p.weight=v;put("profiles",p)}autoAdjust();checkAch();render();toast("Weight saved");break}
@@ -283,21 +250,18 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-act]
  case"prepTab":ui.prepTab=d.k;render();break;
  case"serv":{const r=prepRec(),rc=RECIPES.find(x=>x.id===d.r),step=rc.serv>=5?1:1;r.items[d.r]=Math.max(0,(r.items[d.r]||0)+(+d.n)*step);put("prep",r);render();break}
  case"cooked":{const r=prepRec(),rc=RECIPES.find(x=>x.id===d.r);if(r.cooked[d.r])return toast("Already marked cooked");r.cooked[d.r]=dkey();put("prep",r);put("inv",{id:uid(),pid:S.active,rid:rc.id,n:rc.n,k:rc.k,p:rc.p,left:r.items[d.r],store:rc.store,made:dkey(),days:rc.days});checkAch();render();toast(`${r.items[d.r]} servings added to ${rc.store}`);break}
- case"gChk":{const r=prepRec(),k=S.active+":"+r.week,g=S.col.grocery[k]||{id:k,pid:S.active,chk:{}};g.chk[d.k]=b.checked;put("grocery",g);break}
- case"gClear":{const r=prepRec(),k=S.active+":"+r.week;put("grocery",{id:k,pid:S.active,chk:{}});render();break}
- case"gShare":{const txt="Grocery list\n"+grocery(prepRec()).map(x=>`- ${+x.q.toFixed(2)} ${x.u} ${x.name}`).join("\n");try{if(navigator.share)await navigator.share({text:txt});else{await navigator.clipboard.writeText(txt);toast("Copied")}}catch(_){}break}
+ case"gChk":{const r=prepRec(),k=S.active+":"+r.week,g=S.col.grocery[k]||{id:k,pid:S.active,chk:{}};g.chk=g.chk||{};g.chk[d.k]=b.checked;put("grocery",g);break}
+ case"gClear":{const r=prepRec(),k=S.active+":"+r.week,g=S.col.grocery[k]||{id:k,pid:S.active};g.chk={};put("grocery",g);render();break}
+ case"gShare":{const txt=groceryText(prepRec(),p);try{if(navigator.share)await navigator.share({text:txt});else{await navigator.clipboard.writeText(txt);toast("Copied")}}catch(_){}break}
  case"invUse":useInv(d.id);render();break;
  case"invFreeze":{const i=S.col.inv[d.id];i.store="freezer";i.days=daysBetween(i.made,dkey())+90;put("inv",i);render();toast("Moved to freezer (~3 months)");break}
  case"invDel":del("inv",d.id);render();break;
  case"invAdd":{const n=$("#invN").value.trim();if(!n)return;const st=$("#invSt").value;put("inv",{id:uid(),pid:S.active,rid:"",n,k:+$("#invK").value||0,p:+$("#invP").value||0,left:+$("#invS").value||1,store:st,made:dkey(),days:st==="freezer"?90:4});render();break}
- case"startWo":startWorkout(d.day,$("#dlChk")?.checked);render();scrollTo(0,0);break;
- case"setDone":{const w=mine("workouts").find(x=>!x.done),s=w.sets[+d.i];s.done=!s.done;put("workouts",w);render();if(s.done)rest(EX[s.ex].m==="quads"||EX[s.ex].m==="hams"?150:90);break}
- case"addSet":{const w=mine("workouts").find(x=>!x.done),l=w.sets.at(-1);w.sets.push({...l,done:false});put("workouts",w);render();break}
- case"rest":rest(+d.s);break;
- case"finishWo":{const w=mine("workouts").find(x=>!x.done);w.done=true;w.sets=w.sets.filter(s=>s.done);put("workouts",w);const before=prCount();checkAch();render();toast("Workout saved 💪");break}
- case"cancelWo":{const w=mine("workouts").find(x=>!x.done);if(confirm("Discard this workout?")){del("workouts",w.id);render()}break}
+ case"startWo":startWorkout(d.day,$("#dlChk")?.checked,locOf(p));render();scrollTo(0,0);break;
+   case"rest":rest(+d.s);break;
+  case"cancelWo":{const w=mine("workouts").find(x=>!x.done);if(confirm("Discard this workout?")){del("workouts",w.id);render()}break}
  case"delWo":if(confirm("Delete this workout?")){del("workouts",d.id);render()}break;
- case"phSel":{ui.cmp=ui.cmp||[];const i=ui.cmp.indexOf(d.id);if(i>=0)ui.cmp.splice(i,1);else{ui.cmp.push(d.id);if(ui.cmp.length>2)ui.cmp.shift()}render();break}
+ case"phSel":{const cur=cmpPair();ui.cmp=(ui.cmp&&ui.cmp.length===2?ui.cmp:cur?cur.map(x=>x.id):[]).slice();const i=ui.cmp.indexOf(d.id);if(i>=0)ui.cmp.splice(i,1);else{ui.cmp.push(d.id);if(ui.cmp.length>2)ui.cmp.shift()}render();break}
  case"ckSet":ui.ck=ui.ck||{};ui.ck[d.k]=+d.n;render();break;
  case"ckSave":{const w=weekStart(),k=S.active+":"+w;put("checkins",{id:k,pid:S.active,week:w,...(ui.ck||{}),note:$("#ckNote").value});ui.ck={};render();toast("Check-in saved");break}
  case"toggleAuto":p.autoAdjust=b.checked;put("profiles",p);break;
@@ -309,7 +273,7 @@ document.addEventListener("input",e=>{const t=e.target;if(t.closest("#ob")){obPr
  if(t.dataset.act==="setW"||t.dataset.act==="setR"){const w=mine("workouts").find(x=>!x.done),s=w.sets[+t.dataset.i];if(t.dataset.act==="setW")s.w=t.value===""?"":+t.value;else s.r=+t.value;put("workouts",w)}});
 document.addEventListener("change",async e=>{const t=e.target;
  if(t.id==="liftSel"){ui.lift=t.value;render()}
- if(t.id==="phIn"&&t.files[0]){const url=await resize(t.files[0]),pid=uid();await pPut(pid,url);const w=mine("weights").find(x=>x.date===dkey());put("photos",{id:pid,pid:S.active,date:dkey(),photo:pid,lb:w?.lb||null});checkAch();render()}
+ if(t.id==="phIn"&&t.files[0]){const url=await resize(t.files[0]),pid=uid();await pPut(pid,url);const w=mine("weights").find(x=>x.date===dkey());put("photos",{id:pid,pid:S.active,date:dkey(),photo:pid,lb:w?.lb||trendInfo().last||null});checkAch();render()}
  if(t.id==="impIn"&&t.files[0]){try{const j=JSON.parse(await t.files[0].text());if(!j.col)throw 0;for(const c of COLS)Object.assign(S.col[c],j.col[c]||{});save();render();toast("Imported")}catch(_){toast("Not a Gain backup")}}});
 document.addEventListener("submit",e=>{if(e.target.id==="ob"){e.preventDefault();obSave()}});
 $("#sheet").addEventListener("click",e=>{if(e.target.id==="sheet")closeSheet()});

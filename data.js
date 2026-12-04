@@ -12,7 +12,10 @@ const SOURCES={
  rotis:["Kirkland rotisserie chicken label","https://world.openfoodfacts.org/product/0096619877454/costco-rotisserie-chicken-kirkland"],
  on:["Optimum Nutrition Gold Standard Whey","https://www.optimumnutrition.com/en-us/products/gold-standard-100-whey-protein-powder"],
  usda:["USDA FoodData Central","https://fdc.nal.usda.gov/"],
- jack:["Jack Link's Original label","https://tools.myfooddata.com/nutrition-facts/2675782/wt1"]
+ jack:["Jack Link's Original label","https://tools.myfooddata.com/nutrition-facts/2675782/wt1"],
+ panda:["Panda Express nutrition (via published 2026 tables; orange chicken protein varies 16–26 g by source)","https://pandaexpressmenus.com/panda-express-nutrition/"],
+ sbux:["Starbucks US nutrition pages","https://www.starbucks.com/menu/product/2122116/single/nutrition"],
+ label:["Package labels (typical values, brands vary)","https://fdc.nal.usda.gov/"]
 };
 // type: road (chain), store (gas/Costco), home
 const FOODS=[
@@ -42,7 +45,35 @@ const FOODS=[
  {id:"eggs2",n:"2 hard-boiled eggs",k:155,p:13,t:"store",src:"usda"},
  {id:"milk16",n:"Whole milk (16 oz)",k:300,p:16,t:"store",src:"usda"},
  {id:"banana",n:"Banana",k:105,p:1,t:"store",src:"usda"},
- {id:"pb2",n:"Peanut butter (2 tbsp)",k:190,p:8,t:"home",src:"usda"}
+ {id:"pb2",n:"Peanut butter (2 tbsp)",k:190,p:8,t:"home",src:"usda"},
+ {id:"inn_dd_x",n:"In-N-Out Double-Double + fries + milk (combo)",k:1130,p:50,t:"road",src:"innout",note:"610 + 360 + 160"},
+ {id:"sub_orc6",n:"Subway 6-inch Oven Roasted Chicken, double protein (est.)",k:360,p:34,t:"road",src:"subway",note:"Derived: half of the footlong"},
+ {id:"panda_gtc",n:"Panda Grilled Teriyaki Chicken (1 entrée)",k:275,p:33,t:"road",src:"panda"},
+ {id:"panda_tc",n:"Panda Teriyaki Chicken (1 entrée, select stores)",k:340,p:41,t:"road",src:"panda"},
+ {id:"panda_oc",n:"Panda Orange Chicken (1 entrée)",k:510,p:16,t:"road",src:"panda",note:"Protein is 16 g in some tables and 26 g in others; logged low on purpose"},
+ {id:"panda_kp",n:"Panda Kung Pao Chicken (1 entrée)",k:320,p:17,t:"road",src:"panda"},
+ {id:"panda_rice",n:"Panda White Steamed Rice (side)",k:520,p:10,t:"road",src:"panda"},
+ {id:"panda_fr",n:"Panda Fried Rice (side)",k:620,p:13,t:"road",src:"panda"},
+ {id:"panda_cm",n:"Panda Chow Mein (side)",k:600,p:15,t:"road",src:"panda"},
+ {id:"panda_bowl",n:"Panda bowl: Grilled Teriyaki + white rice",k:795,p:43,t:"road",src:"panda",note:"275 + 520"},
+ {id:"panda_plate",n:"Panda plate: 2× Grilled Teriyaki + fried rice",k:1170,p:79,t:"road",src:"panda",note:"550 + 620; the big hard-gainer plate"},
+ {id:"sbux_bites",n:"Starbucks Bacon & Gruyère Egg Bites",k:300,p:19,t:"road",src:"sbux"},
+ {id:"sbux_sce",n:"Starbucks Sausage, Cheddar & Egg Sandwich",k:480,p:18,t:"road",src:"sbux"},
+ {id:"sbux_bge",n:"Starbucks Bacon, Gouda & Egg Sandwich",k:360,p:18,t:"road",src:"sbux"},
+ {id:"sbux_dsb",n:"Starbucks Double-Smoked Bacon, Cheddar & Egg Sandwich",k:500,p:21,t:"road",src:"sbux"},
+ {id:"sbux_wrap",n:"Starbucks Bacon, Sausage & Egg Wrap",k:640,p:27,t:"road",src:"sbux"},
+ {id:"sbux_latte",n:"Starbucks Grande Caffè Latte (2% milk)",k:190,p:13,t:"road",src:"sbux"},
+ {id:"sbux_vlatte",n:"Starbucks Grande Blonde Vanilla Latte (2% milk)",k:250,p:12,t:"road",src:"sbux"},
+ {id:"quest",n:"Quest protein bar",k:200,p:21,t:"store",src:"label",note:"Flavors vary 190–220 kcal, 20–21 g"},
+ {id:"barebells",n:"Barebells protein bar",k:200,p:20,t:"store",src:"label",note:"Flavors vary 190–210 kcal"},
+ {id:"chomps",n:"Chomps beef stick (original)",k:100,p:10,t:"store",src:"label"},
+ {id:"stringch",n:"String cheese (1 stick)",k:80,p:7,t:"store",src:"label"},
+ {id:"slimjim",n:"Slim Jim original",k:100,p:6,t:"store",src:"label"},
+ {id:"nuts",n:"Mixed nuts (1 oz)",k:170,p:5,t:"store",src:"label"},
+ {id:"clif",n:"Clif Bar (chocolate chip)",k:250,p:9,t:"store",src:"label"},
+ {id:"snickers",n:"Snickers bar",k:250,p:4,t:"store",src:"label"},
+ {id:"yogurt",n:"Greek yogurt cup (5.3 oz, vanilla, est.)",k:120,p:12,t:"store",src:"label"},
+ {id:"bagel_pb",n:"Bagel + 2 tbsp peanut butter (est.)",k:550,p:19,t:"store",src:"usda"},
 ];
 // ingredient unit macros (USDA approx) not needed for grocery; recipes carry per-serving totals (est., USDA-based)
 const RECIPES=[
@@ -91,8 +122,24 @@ const EX={
  legcurl:{n:"Leg curl",m:"hams",inc:5,alt:{db:"dbrdl"}},
  dead:{n:"Trap-bar / conventional deadlift",m:"hams",inc:10,alt:{db:"dbrdl"}},
  calf:{n:"Standing calf raise",m:"calves",inc:5,home:1},
- abs:{n:"Hanging knee raise / crunch",m:"core",inc:0,home:1,bw:1}
+ abs:{n:"Hanging knee raise / crunch",m:"core",inc:0,home:1,bw:1},
+ dbfly:{n:"DB floor fly",m:"chest",inc:2.5,home:1},
+ dbrow2:{n:"Two-arm DB bent-over row",m:"back",inc:5,home:1},
+ dbpullover:{n:"DB pullover (on floor)",m:"back",inc:2.5,home:1},
+ dbstep:{n:"DB step-up",m:"quads",inc:5,home:1},
+ dbrevlunge:{n:"DB reverse lunge",m:"quads",inc:5,home:1},
+ dbhipthrust:{n:"DB glute bridge / hip thrust",m:"hams",inc:5,home:1},
+ dbsldl:{n:"Single-leg DB Romanian deadlift",m:"hams",inc:5,home:1},
+ dbkick:{n:"DB triceps kickback",m:"arms",inc:2.5,home:1}
 };
+// Home swap options per gym lift, best first. The day builder takes the first one not already used that day.
+const HOME_ALT={bench:["dbpress","dbfly","pushup"],incdb:["dbpress","dbfly","pushup"],row:["dbrow","dbrow2"],pulldown:["dbpullover","dbrow2","dbrow"],pullup:["dbpullover","dbrow2","dbrow"],
+ ohp:["dbohp"],tri:["ohtri","dbkick"],squat:["goblet","dbstep"],legpress:["split","dbstep","dbrevlunge"],legext:["dbrevlunge","dbstep","split"],
+ rdl:["dbrdl","dbsldl"],legcurl:["dbhipthrust","dbsldl","dbrdl"],dead:["dbrdl","dbsldl","dbhipthrust"]};
+const DEFAULT_STAPLES=[
+ {n:"Fairlife Core Power 42 g",q:7,u:"bottle",a:"Car stash",on:1},{n:"Protein bars (Quest / Barebells)",q:7,u:"bar",a:"Car stash",on:1},
+ {n:"Jerky (3 oz bag)",q:2,u:"bag",a:"Car stash",on:1},{n:"String cheese",q:7,u:"stick",a:"Dairy",on:1},
+ {n:"Banana",q:7,u:"banana",a:"Produce",on:1},{n:"Greek yogurt cups",q:5,u:"cup",a:"Dairy",on:0},{n:"Bagels",q:6,u:"bagel",a:"Bakery",on:0}];
 // [exercise, sets, repLo, repHi]
 const DAYS={
  UA:{n:"Upper A",x:[["bench",3,6,8],["row",3,8,10],["ohp",2,8,10],["pulldown",3,10,12],["curl",2,10,15],["tri",2,10,15]]},

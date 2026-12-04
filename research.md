@@ -98,3 +98,9 @@ Common complaints across all of them: logging friction, paywalls, nutrition and 
 - Default plan: 1 run day (easy 20–25 min, alternating weekly with 6×1 min intervals) + 8–10 min finishers after the 2 upper days. A 1-mile time trial replaces the run every 2 weeks.
 - Run days add +150 kcal by default (a 2–3 mi run at ~174 lb burns roughly 250–330 kcal gross; ~0.63 kcal/lb/mi net). Configurable per profile.
 - Data: profile.week {lift,run,fin,testEvery,bump} and a "runs" collection {date,type,dist(mi),sec,note}; both sync through the existing entries table.
+
+## v3 upgrades (Dec 4 2026)
+- **lift.js**: Hevy-style set rows (SET / PREVIOUS / LB / REPS / ✓), tap-to-copy previous, double progression per set, live "next time" after each set, finish summary with PRs, per-exercise add/remove set, Gym vs Home switch (home swaps to 5–25 lb DB versions with higher reps and no duplicate lifts).
+- **trend.js**: exponential-smoothed weight trend, trend-based rate, estimated expenditure from logged intake, MacroFactor-style auto-adjust (stall raises the target, fast gain trims it), weekly check table, lean-bulk fuel card.
+- **extras.js**: then/now photo slider, weekly cardio streaks, picker helpers, grocery list from the meal plan plus car-stash staples, auto-fill week.
+- No new Supabase tables: everything rides the existing `entries` rows (new optional fields only).
